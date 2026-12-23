@@ -317,6 +317,17 @@ main { flex: 1; position: relative; min-height: 0; }
 .pager button:disabled { visibility: hidden; }
 
 /* ---------- Days ---------- */
+.plan-switch { margin: 0 0 22px; }
+.plan-switch .seg { display: flex; }
+.plan-switch .seg button { flex: 1; min-height: 44px; }
+.plan-switch p { margin: 8px 2px 0; font-size: .8rem; color: var(--muted); }
+.stop-time { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; margin-right: 4px; }
+.stay { margin: 10px 0 0; padding: 10px 14px; border-radius: 12px; background: var(--olive-soft); font-size: .85rem; line-height: 1.5; }
+.stay b, .stay span { display: block; }
+.stay span { color: var(--muted); }
+.stay-links { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.stay-links a { color: var(--olive); font-weight: 600; padding: 8px 0; }
+.day-info { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 10px 0 0; padding-left: 14px; font-size: .8rem; color: var(--muted); }
 .banner {
   background: var(--olive); color: var(--olive-ink); border-radius: 16px; padding: 16px 18px; margin-bottom: 20px;
   display: flex; justify-content: space-between; align-items: center; gap: 12px;

@@ -64,14 +64,28 @@
   }
 
   // ---------- Itinerary indexes ----------
-  const placeDays = {};
-  const route = [];
-  D.days.forEach((day) => day.items.forEach((it) => {
-    if (!it.place) return;
-    (placeDays[it.place] ||= []);
-    if (!placeDays[it.place].includes(day)) placeDays[it.place].push(day);
-    if (!route.includes(it.place) && !placesById[it.place].offItinerary) route.push(it.place);
-  }));
+  // Several versions of the itinerary can live side by side; the first one is the default.
+  let plan = D.plans.find((p) => p.id === store.get('plan', D.plans[0].id)) || D.plans[0];
+  let days, placeDays, route;
+  function indexPlan() {
+    days = D[plan.days];
+    placeDays = {};
+    route = [];
+    days.forEach((day) => day.items.forEach((it) => {
+      if (!it.place) return;
+      (placeDays[it.place] ||= []);
+      if (!placeDays[it.place].includes(day)) placeDays[it.place].push(day);
+      if (!route.includes(it.place)) route.push(it.place);
+    }));
+  }
+  indexPlan();
+  const isOff = (p) => !placeDays[p.id];
+  // Where a place shows up in the versions that are not selected right now
+  const otherPlans = (p) => D.plans.filter((o) => o !== plan).flatMap((o) => {
+    const day = D[o.days].find((d) => d.items.some((i) => i.place === p.id));
+    return day ? [`${o.name}・${day.label}`] : [];
+  });
+  const offLabel = (p) => { const o = otherPlans(p); return o.length ? `只在${o.join('、')}` : '行程外・可順道認識'; };
   const eventsByPlace = {};
   D.timeline.forEach((e) => { (eventsByPlace[e.place] ||= []).push(e); });
 
@@ -79,7 +93,7 @@
     const t = todayStr();
     if (t < D.trip.start) return { phase: 'before', days: Math.round((parseDate(D.trip.start) - parseDate(t)) / 86400000) };
     if (t > D.trip.end) return { phase: 'after' };
-    const day = D.days.find((d) => d.dates.includes(t));
+    const day = days.find((d) => d.dates.includes(t));
     return { phase: 'during', day, n: Math.round((parseDate(t) - parseDate(D.trip.start)) / 86400000) + 1 };
   }
 
@@ -131,15 +145,14 @@
 
   function visiblePlaces() {
     if (dayFilter === 'all') return D.places;
-    const day = D.days.find((d) => d.id === dayFilter);
+    const day = days.find((d) => d.id === dayFilter);
     const ids = [...new Set(day.items.filter((i) => i.place).map((i) => i.place))];
     return ids.map((id) => placesById[id]);
   }
 
   function pinHTML(p) {
-    const days = placeDays[p.id];
-    const n = p.offItinerary || !days ? '·' : dayNum(days[0]);
-    const cls = ['pin', 't-' + p.testament, visited[p.id] && 'is-visited', p.offItinerary && 'is-off', selectedId === p.id && 'is-selected'].filter(Boolean).join(' ');
+    const n = isOff(p) ? '·' : dayNum(placeDays[p.id][0]);
+    const cls = ['pin', 't-' + p.testament, visited[p.id] && 'is-visited', isOff(p) && 'is-off', selectedId === p.id && 'is-selected'].filter(Boolean).join(' ');
     return `<span class="${cls}" aria-label="${esc(p.name)}">${n}</span>`;
   }
 
@@ -188,7 +201,7 @@
 
   function renderDayChips() {
     const chips = [{ id: 'all', label: '全部地點', sub: `${D.places.length} 處` }]
-      .concat(D.days.filter((d) => d.items.some((i) => i.place)).map((d) => ({ id: d.id, label: d.label, sub: shortDates(d) })));
+      .concat(days.filter((d) => d.items.some((i) => i.place)).map((d) => ({ id: d.id, label: d.label, sub: shortDates(d) })));
     $('#dayChips').innerHTML = chips.map((c) =>
       `<button class="chip" role="tab" type="button" data-day="${c.id}" aria-selected="${c.id === dayFilter}">${esc(c.label)}<small>${esc(c.sub)}</small></button>`).join('');
   }
@@ -248,8 +261,7 @@
   }
 
   function showCard(p) {
-    const days = placeDays[p.id] || [];
-    const when = p.offItinerary ? '行程外' : days.map((d) => `${d.label}・${shortDates(d)}`).join('、');
+    const when = isOff(p) ? offLabel(p) : placeDays[p.id].map((d) => `${d.label}・${shortDates(d)}`).join('、');
     const card = $('#mapCard');
     card.innerHTML = `
       <button class="card-close" type="button" aria-label="關閉">×</button>
@@ -345,14 +357,13 @@
   }
 
   function renderDetail(p) {
-    const days = placeDays[p.id] || [];
     const idx = route.indexOf(p.id);
     const prev = idx > 0 ? placesById[route[idx - 1]] : null;
     const next = idx >= 0 && idx < route.length - 1 ? placesById[route[idx + 1]] : null;
     const evs = eventsByPlace[p.id] || [];
-    const pills = p.offItinerary
-      ? '<span class="day-pill is-off">行程外・可順道認識</span>'
-      : days.map((d) => `<span class="day-pill">${esc(d.label)}・${esc(dayDates(d))}</span>`).join('');
+    const pills = isOff(p)
+      ? `<span class="day-pill is-off">${esc(offLabel(p))}</span>`
+      : placeDays[p.id].map((d) => `<span class="day-pill">${esc(d.label)}・${esc(dayDates(d))}</span>`).join('');
     const figures = p.photos.map((ph, i) => `
       <figure>
         <img src="${ph.src}" alt="${esc(p.name)}照片 ${i + 1}" ${i ? 'loading="lazy"' : ''}>
@@ -472,7 +483,31 @@
     renderMe();
   }
 
+  // ---------- Itinerary versions ----------
+  function setPlan(id) {
+    plan = D.plans.find((p) => p.id === id) || D.plans[0];
+    store.set('plan', plan.id);
+    indexPlan();
+    dayFilter = 'all';
+    hideCard();
+    renderDayChips();
+    renderMarkers();
+    renderDays();
+    renderMe();
+    $('#view-days').scrollTop = 0;
+  }
+
   // ---------- Days view ----------
+  // Hotel details are optional: D.stays is only present in private copies, never in the public repo.
+  function stayHTML(day) {
+    const s = D.stays?.[day.id];
+    if (!s) return '';
+    const q = encodeURIComponent([s.name, s.address].filter(Boolean).join(', '));
+    return `<div class="stay"><b>住宿：${esc(s.name)}</b>
+      ${s.address || s.area ? `<span>${esc(s.address || s.area)}</span>` : ''}
+      <div class="stay-links"><a href="https://www.google.com/maps/search/?api=1&query=${q}" target="_blank" rel="noopener">Google 地圖</a>${s.tel ? `<a href="tel:${s.dial}">電話 ${esc(s.tel)}</a>` : ''}</div>
+    </div>`;
+  }
   function renderDays() {
     const ph = tripPhase();
     let banner = '';
@@ -482,7 +517,11 @@
       banner = `<div class="banner"><div><h2>今天是第 ${ph.n} 天</h2><p>${ph.day ? esc(ph.day.title) : ''}</p></div><div class="big">${ph.n}<small>/11</small></div></div>`;
     }
     const today = todayStr();
-    const html = D.days.map((day) => {
+    const switcher = `<div class="plan-switch">
+      <div class="seg" role="group" aria-label="行程版本">${D.plans.map((p) => `<button type="button" data-plan="${p.id}" aria-pressed="${p === plan}">${esc(p.name)}</button>`).join('')}</div>
+      <p>${esc(plan.note)}</p>
+    </div>`;
+    const html = days.map((day) => {
       const isToday = day.dates.includes(today);
       const items = day.items.map((it) => {
         if (it.place) {
@@ -491,13 +530,13 @@
             <img src="${photo(p)}" alt="" loading="lazy">
             <div class="stop-main">
               <div class="stop-name">${esc(p.name)} <i class="dot t-${p.testament}" title="${TESTAMENT[p.testament]}"></i></div>
-              <div class="stop-sub">${esc(it.text)}</div>
+              <div class="stop-sub">${it.time ? `<b class="stop-time">${esc(it.time)}</b> ` : ''}${esc(it.text)}</div>
               <div class="stop-refs">${p.refs.map((r) => esc(D.bible[r.ref].label)).join('・')}</div>
             </div>
             <span class="stop-check${visited[p.id] ? ' is-on' : ''}" aria-label="${visited[p.id] ? '已到訪' : '尚未到訪'}"><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-8.5"/></svg></span>
           </button></li>`;
         }
-        return `<li class="plain"><span>${esc(it.text)}${it.ref ? ` <button class="ref-link" type="button" data-passage="${it.ref}">${esc(D.bible[it.ref].label)}</button>` : ''}</span></li>`;
+        return `<li class="plain"><span>${it.time ? `<b class="stop-time">${esc(it.time)}</b> ` : ''}${esc(it.text)}${it.ref ? ` <button class="ref-link" type="button" data-passage="${it.ref}">${esc(D.bible[it.ref].label)}</button>` : ''}</span></li>`;
       }).join('');
       return `<section class="day${isToday ? ' is-today' : ''}" id="day-${day.id}">
         <div class="day-head">
@@ -506,9 +545,11 @@
           <div class="eyebrow">${esc(day.label)}・${esc(dayDates(day))}</div>
         </div>
         <ol class="stops">${items}</ol>
+        ${day.info ? `<p class="day-info">${day.info.split('｜').map((s) => `<span>${esc(s)}</span>`).join('')}</p>` : ''}
+        ${stayHTML(day)}
       </section>`;
     }).join('');
-    $('#view-days').innerHTML = `<div>${banner}${html}</div>`;
+    $('#view-days').innerHTML = `<div>${banner}${switcher}${html}</div>`;
   }
 
   // ---------- Timeline view ----------
@@ -545,10 +586,12 @@
   document.documentElement.style.setProperty('--scripture-size', fontSize);
 
   function renderMe() {
-    const total = D.places.length;
-    const count = D.places.filter((p) => visited[p.id]).length;
-    const ordered = [...route, ...D.places.filter((p) => !route.includes(p.id)).map((p) => p.id)];
-    const noted = ordered.filter((id) => notes[id]?.text);
+    // this version's stops first, then anything visited outside of it
+    const all = [...route, ...D.places.filter((p) => !route.includes(p.id)).map((p) => p.id)];
+    const ordered = all.filter((id) => route.includes(id) || visited[id]);
+    const total = ordered.length;
+    const count = ordered.filter((id) => visited[id]).length;
+    const noted = all.filter((id) => notes[id]?.text);
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
     $('#view-me').innerHTML = `<div>
       <section class="panel">
@@ -591,7 +634,7 @@
 
       <section class="panel credits">
         <h2>資料來源</h2>
-        經文：《和合本》（公有領域），經文資料取自 bolls.life。<br>
+        經文：《和合本》（公有領域），經文資料取自 bolls.life 與信望愛站。<br>
         照片：Wikimedia Commons，作者與授權標示在每張照片右下角。<br>
         地圖：Esri World Topographic Map；簡圖海岸線與河流取自 Natural Earth。<br>
         故事與年代：依聖經記載與一般考古、歷史資料整理，年代為大約推算。
@@ -718,6 +761,7 @@
     if (d.open) { e.preventDefault(); openPlace(d.open); return; }
     if (d.passage) { showPassage(d.passage, d.title); return; }
     if (d.copy) { copyText(passageText(d.copy)); return; }
+    if (d.plan) { setPlan(d.plan); return; }
     if (d.day) { setDayFilter(d.day); return; }
     if (d.checkin) { toggleVisited(d.checkin); return; }
     if (d.font) {

@@ -25,7 +25,7 @@ BOOKS = {
     "PSA": (19, "詩篇"), "SNG": (22, "雅歌"), "ISA": (23, "以賽亞書"), "JER": (24, "耶利米書"),
     "EZK": (26, "以西結書"), "JON": (32, "約拿書"), "ZEC": (38, "撒迦利亞書"),
     "MAT": (40, "馬太福音"), "MRK": (41, "馬可福音"), "LUK": (42, "路加福音"),
-    "JHN": (43, "約翰福音"), "ACT": (44, "使徒行傳"),
+    "JHN": (43, "約翰福音"), "ACT": (44, "使徒行傳"), "1PE": (60, "彼得前書"),
 }
 BBOX = (33.9, 29.4, 36.6, 33.8)  # lon_min, lat_min, lon_max, lat_max
 
@@ -199,7 +199,7 @@ def main():
     refs = set()
     for p in content["places"]:
         refs.update(r["ref"] for r in p["refs"])
-    for d in content["days"]:
+    for d in (day for plan in content["plans"] for day in content[plan["days"]]):
         refs.update(i["ref"] for i in d["items"] if "ref" in i)
     refs.update(e["ref"] for e in content["timeline"] if "ref" in e)
     print(f"Fetching {len(refs)} passages")
@@ -210,16 +210,19 @@ def main():
         p["photos"] = [fetch_photo(t, f"{p['id']}-{i + 1}") for i, t in enumerate(p["photos"])]
         print(f"  {p['id']}: {len(p['photos'])}")
 
-    print("Clipping base map")
-    basemap = build_basemap()
     (APP / "data").mkdir(exist_ok=True)
-    (APP / "data" / "basemap.json").write_text(json.dumps(basemap, separators=(",", ":")))
+    if list(CACHE.glob("*.geojson")):
+        print("Clipping base map")
+        basemap = build_basemap()
+        (APP / "data" / "basemap.json").write_text(json.dumps(basemap, separators=(",", ":")))
+    else:
+        print("No Natural Earth files in build_cache; keeping the existing basemap.json")
 
     data = {**content, "bible": bible}
     (APP / "data" / "data.js").write_text(
         "window.APP_DATA=" + json.dumps(data, ensure_ascii=False, separators=(",", ":")) + ";\n"
     )
-    print("Wrote docs/data/data.js and docs/data/basemap.json")
+    print("Wrote docs/data/data.js")
 
 
 if __name__ == "__main__":
